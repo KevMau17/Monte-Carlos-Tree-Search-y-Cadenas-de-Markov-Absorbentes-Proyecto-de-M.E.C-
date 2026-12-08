@@ -1,4 +1,5 @@
 import tkinter as tk
+import threading
 import numpy as np
 from MCTS import *
 from Conecta4 import *
@@ -8,6 +9,7 @@ tablero = np.zeros((6, 7), dtype=int)
 ia_pensando = False
 juego_terminado = False
 humano = 1  # 1 = rojo, -1 = amarillo
+angulo = 0
 
 ROWS, COLS = 6, 7
 CELL_SIZE = 70
@@ -34,19 +36,54 @@ def actualizar():
             canvas.create_oval(x0, y0, x1, y1, fill=color)
 
 
+# ---------- Spinner de carga ----------
+def animar_spinner():
+    global angulo
+    if not ia_pensando:
+        return
+
+    spinner.delete("all")
+    spinner.create_arc(5, 5, 35, 35, start=angulo, extent=270,
+                       style="arc", width=4, outline="blue")
+    angulo = (angulo - 20) % 360
+    root.after(40, animar_spinner)
+
+
 def turno_ia():
-    global tablero, ia_pensando
+    global ia_pensando
 
     ia_pensando = True
+    mensaje["text"] = "La máquina está pensando..."
+    spinner.grid(row=2, column=0, columnspan=7, pady=5)
+    animar_spinner()
 
-    raiz = Nodo(tablero.copy(), -humano, Cone4)
-    nodo_ganador = MCTSmet(raiz, int(1000))
+    resultado = {}
+    copia = tablero.copy()
 
-    tablero[:] = nodo_ganador.estado.copy()
+    def trabajo():
+        raiz = Nodo(copia, -humano, Cone4)
+        resultado["nodo"] = MCTSmet(raiz, int(1500))
 
-    actualizar()
+    hilo = threading.Thread(target=trabajo, daemon=True)
+    hilo.start()
+    esperar_ia(hilo, resultado)
+
+
+def esperar_ia(hilo, resultado):
+    global ia_pensando
+
+    if hilo.is_alive():
+        root.after(50, esperar_ia, hilo, resultado)
+        return
+
+    # El hilo terminó: aplicamos la jugada en el hilo principal
+    tablero[:] = resultado["nodo"].estado.copy()
 
     ia_pensando = False
+    spinner.grid_forget()
+    mensaje["text"] = ""
+
+    actualizar()
     revisar_fin()
 
 
@@ -89,6 +126,7 @@ def revisar_fin():
     frame_fin.grid(row=3, column=0, columnspan=7)
     return True
 
+
 def reiniciar():
     global tablero, juego_terminado
 
@@ -125,6 +163,9 @@ root.title("Conecta 4 MCTS")
 
 mensaje = tk.Label(root, text="", font=("Arial", 14))
 mensaje.grid(row=0, column=0, columnspan=7, pady=(10, 0))
+
+# Spinner (se muestra solo cuando la IA piensa)
+spinner = tk.Canvas(root, width=40, height=40, highlightthickness=0)
 
 # Pantalla de eleccion
 frame_eleccion = tk.Frame(root)
